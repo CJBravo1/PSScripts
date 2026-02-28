@@ -26,16 +26,22 @@ function Get-ActivationStatus {
     return $activationStatus
 }
 
-function Activate-Windows {
-    
-}
-
 function Install-Winget {
         #Invoke-WebRequest -Uri "https://aka.ms/getwinget" -OutFile "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
         #Reset Windows Store. 
         Write-Host "Resetting Windows Store" -ForegroundColor Green
         wsreset -i
         Start-Sleep -Seconds 60 -Verbose
+        if ($null -eq (Get-ChildItem "C:\Program Files\WindowsApps" -Filter "*WindowsAppRuntime*"))
+        {
+            Write-Host "Installing Windows App Runtime" -ForegroundColor Green
+            $exe = "$env:TEMP\war.exe"
+            if ($false -eq (Test-Path $exe))
+            {
+                Invoke-WebRequest "https://aka.ms/windowsappsdk/1.8/1.8.260209005/windowsappruntimeinstall-x64.exe" -OutFile $exe
+            }
+            Start-Process $exe -Wait
+        }
         $wingetPath = "https://aka.ms/getwinget"
         Add-AppxPackage -Path $wingetPath
     }
