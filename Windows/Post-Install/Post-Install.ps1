@@ -21,6 +21,15 @@ function Install-WindowsUpdates
     Install-WindowsUpdate -AcceptAll
 }
 
+function Get-ActivationStatus {
+    $activationStatus = (Get-CimInstance -Class SoftwareLicensingProduct -Filter "PartialProductKey IS NOT NULL AND LicenseStatus=1").LicenseStatus
+    return $activationStatus
+}
+
+function Activate-Windows {
+    
+}
+
 function Install-Winget {
         #Invoke-WebRequest -Uri "https://aka.ms/getwinget" -OutFile "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
         #Reset Windows Store. 
@@ -145,6 +154,75 @@ function Set-UACSettings
     Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" -Name "PromptOnSecureDesktop" -Value 0
 }
 
+function Test-WindowsActivation {
+    <#
+    .SYNOPSIS
+    Checks whether Windows is activated and prints a concise result.
+    .OUTPUTS
+    [bool] - $true if activated, $false otherwise.
+    #>
+    try {
+        $products = Get-CimInstance -ClassName SoftwareLicensingProduct -ErrorAction Stop
+        $windowsProduct = $products | Where-Object { $_.Name -like "Windows*" -and $_.PartialProductKey } | Select-Object -First 1
+
+        if (-not $windowsProduct) {
+            Write-Host "Unable to find a Windows licensing product." -ForegroundColor Yellow
+            return $false
+        }
+
+        switch ($windowsProduct.LicenseStatus) {
+            1 {
+                Write-Host "Windows is activated." -ForegroundColor Green
+                return $true
+            }
+            0 {
+                Write-Host "Windows is NOT activated." -ForegroundColor Red
+                return $false
+            }
+            default {
+                Write-Host "Windows activation status code: $($windowsProduct.LicenseStatus)" -ForegroundColor Yellow
+                return $false
+            }
+        }
+    } catch {
+        Write-Host "Error checking activation status: $_" -ForegroundColor Red
+        return $false
+    }
+}
+
+function Activate-WindowsWithKey {
+    <#
+    .SYNOPSIS
+    Installs a provided Windows product key and attempts online activation using the built-in slmgr.vbs tool.
+    .PARAMETER ProductKey
+    The 25-character product key (XXXXX-XXXXX-XXXXX-XXXXX-XXXXX).
+    .EXAMPLE
+    Activate-WindowsWithKey -ProductKey 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE'
+    #>
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$ProductKey=""
+    )
+
+    try {
+        Write-Host "Installing product key..." -ForegroundColor Cyan
+        cscript.exe "$env:windir\system32\slmgr.vbs" /ipk $ProductKey | Out-Null
+
+        Write-Host "Attempting activation..." -ForegroundColor Cyan
+        cscript.exe "$env:windir\system32\slmgr.vbs" /ato | Out-Null
+
+        Start-Sleep -Seconds 5
+        $activated = Test-WindowsActivation
+        if ($activated) {
+            Write-Host "Activation succeeded." -ForegroundColor Green
+        } else {
+            Write-Host "Activation may have failed. Check Settings -> Update & Security -> Activation or contact Microsoft support." -ForegroundColor Yellow
+        }
+    } catch {
+        Write-Host "Error during activation: $_" -ForegroundColor Red
+    }
+}
+
 function Disable-Telemetry {
     Write-Host "Disabling Windows Telemetry and Monitoring" -ForegroundColor Green
 
@@ -247,8 +325,8 @@ function Set-TaskBarSettings
         }
     }
     
-    Write-Host "Moving all items to the left of the taskbar" -ForegroundColor Green
-    Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -Name "TaskbarAl" -Value 0
+    #Write-Host "Moving all items to the left of the taskbar" -ForegroundColor Green
+    #Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -Name "TaskbarAl" -Value 0
 
     Write-Host "Pinning File Explorer to the taskbar" -ForegroundColor Green
     $Path = (New-Object -ComObject Shell.Application).Namespace(0).ParseName("explorer.exe").Path
@@ -266,7 +344,59 @@ function Set-DesktopSettings
     Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" -Name "AppsUseLightTheme" -Value 1
 }
 
+# Install and start the SSH service
+function Install-SSHService {
+    $installSSH = Read-Host "Do you want to install and enable OpenSSH Server? (y/n)"
+    if ($installSSH -eq 'y') {
+        Write-Host "Installing OpenSSH Server..." -ForegroundColor Green
+        Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+        Write-Host "Starting and enabling SSH service..." -ForegroundColor Green
+        Start-Service sshd
+        Set-Service -Name sshd -StartupType Automatic
+        Write-Host "OpenSSH Server installed and running." -ForegroundColor Green
+    } else {
+        Write-Host "Skipping OpenSSH Server installation." -ForegroundColor Yellow
+    }
+}
+
+# Start the RDP service
+function Enable-RDPService {
+    $enableRDP = Read-Host "Do you want to enable Remote Desktop? (y/n)"
+    if ($enableRDP -eq 'y') {
+        Write-Host "Enabling Remote Desktop..." -ForegroundColor Green
+        Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
+        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+        Write-Host "Remote Desktop enabled and firewall rule added." -ForegroundColor Green
+    } else {
+        Write-Host "Skipping Remote Desktop enablement." -ForegroundColor Yellow
+    }
+}
+
 #####Start of Script#####
+
+#Activate Windows
+try {
+    $activated = Test-WindowsActivation
+    if (-not $activated) {
+        $productKey = "CGK42-GYN6Y-VD22B-BX98W-J8JXD"
+        if ($productKey -ne "") {
+            Activate-WindowsWithKey -ProductKey $productKey
+        } else {
+            Write-Host "No product key entered. Skipping activation." -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host "Windows is already activated. Skipping activation step." -ForegroundColor Green
+    }
+    
+    # If Windows is still not activated, run the activation script
+    $activated = Test-WindowsActivation
+    if (-not $activated) {
+        Write-Host "Attempting alternative activation method..." -ForegroundColor Yellow
+        irm https://get.activated.win | iex
+    }
+} catch {
+    Write-Host "Error checking activation status: $_" -ForegroundColor Red
+}
 
 #Configure Windows
 Write-Host "Setting UAC Settings" -ForegroundColor Cyan
@@ -305,6 +435,12 @@ Install-Office
 
 Write-Host "Installing Optional Components" -ForegroundColor Cyan
 Install-Optionals
+
+Write-Host "Extra Features" -ForegroundColor Cyan
+Enable-RDPService
+Install-SSHService
+
+Write-Host ""
 
 #Remove Items from Desktop
 Write-Host "Removing all items from the Desktop" -ForegroundColor Cyan
