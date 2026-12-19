@@ -315,8 +315,18 @@ function Disable-Telemetry {
     )
 
     foreach ($task in $tasks) {
-        if (Get-ScheduledTask -TaskPath $task -ErrorAction SilentlyContinue) {
-            Disable-ScheduledTask -TaskPath $task -Verbose
+        # -TaskPath takes only the folder (with a trailing backslash), so split off the task name
+        $split = $task.LastIndexOf("\") + 1
+        $taskPath = $task.Substring(0, $split)
+        $taskName = $task.Substring($split)
+
+        if (Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction SilentlyContinue) {
+            try {
+                Disable-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction Stop | Out-Null
+                Write-Host "Disabled task $taskName" -ForegroundColor Green
+            } catch {
+                Write-Host "Could not disable task ${taskName}: $_" -ForegroundColor Yellow
+            }
         }
     }
 
