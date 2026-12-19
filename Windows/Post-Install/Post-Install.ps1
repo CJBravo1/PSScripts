@@ -9,7 +9,9 @@ function Remove-WindowsBloat {
         $_.Name -notlike "*Calculator*" -and
         $_.Name -notlike "*StickyNotes*" -and
         $_.Name -notlike "*Paint*" -and
-        $_.Name -notlike "*SoundRecorder*"
+        $_.Name -notlike "*SoundRecorder*" -and
+        $_.Name -notlike "*WindowsTerminal*" -and
+        $_.Name -notlike "*DesktopAppInstaller*"
     } | Remove-AppxPackage -ErrorAction SilentlyContinue
     
 }
