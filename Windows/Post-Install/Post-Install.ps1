@@ -15,6 +15,52 @@ function Remove-WindowsBloat {
     } | Remove-AppxPackage -ErrorAction SilentlyContinue
     
 }
+function Remove-SponsoredApps {
+    # Stop Windows from silently installing promoted apps for this user
+    $cdm = "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"
+    if (-not (Test-Path $cdm)) { New-Item -Path $cdm -Force | Out-Null }
+    foreach ($name in "SilentInstalledAppsEnabled", "PreInstalledAppsEnabled", "OemPreInstalledAppsEnabled", "ContentDeliveryAllowed") {
+        Set-ItemProperty -Path $cdm -Name $name -Value 0 -Type DWord
+    }
+
+    $patterns = @(
+        "*Adobe*"
+        "*WhatsApp*"
+        "*Spotify*"
+        "*Disney*"
+        "*TikTok*"
+        "*Instagram*"
+        "*Facebook*"
+        "*Netflix*"
+        "*PrimeVideo*"
+        "*CandyCrush*"
+        "*LinkedIn*"
+    )
+
+    $provisioned = Get-AppxProvisionedPackage -Online
+    foreach ($pattern in $patterns) {
+        # Remove the provisioned copy so it is not installed for new users
+        foreach ($package in ($provisioned | Where-Object { $_.DisplayName -like $pattern })) {
+            Write-Host "Removing provisioned app $($package.DisplayName)" -ForegroundColor Green
+            try {
+                Remove-AppxProvisionedPackage -Online -PackageName $package.PackageName -ErrorAction Stop | Out-Null
+            } catch {
+                Write-Host "Could not remove $($package.DisplayName): $_" -ForegroundColor Yellow
+            }
+        }
+
+        # Remove it for every existing user
+        foreach ($package in (Get-AppxPackage -AllUsers -Name $pattern)) {
+            Write-Host "Removing $($package.Name)" -ForegroundColor Green
+            try {
+                Remove-AppxPackage -Package $package.PackageFullName -AllUsers -ErrorAction Stop
+            } catch {
+                Write-Host "Could not remove $($package.Name): $_" -ForegroundColor Yellow
+            }
+        }
+    }
+}
+
 function Install-WindowsUpdates 
 {
     Write-Host "Checking for Windows Updates" -ForegroundColor Green
@@ -431,6 +477,7 @@ Start-Job -ScriptBlock { Install-WindowsUpdates } -Name "Windows Updates"
 
 Write-Host "Removing Windows Bloatware" -ForegroundColor Cyan
 Remove-WindowsBloat
+Remove-SponsoredApps
 
 Write-Host "Installing Winget" -ForegroundColor Cyan
 Install-Winget
