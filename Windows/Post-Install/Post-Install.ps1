@@ -333,6 +333,21 @@ function Disable-XboxGameBar {
     Set-ItemProperty -Path "HKCU:\Software\Microsoft\GameBar" -Name "Enabled" -Value 0
 }
 
+function Disable-SteamStartup {
+    $steamKeys = "HKLM:\SOFTWARE\WOW6432Node\Valve\Steam", "HKLM:\SOFTWARE\Valve\Steam", "HKCU:\Software\Valve\Steam"
+    if (-not ($steamKeys | Where-Object { Test-Path $_ })) {
+        Write-Host "Steam is not installed. Skipping Steam startup setting" -ForegroundColor Yellow
+        return
+    }
+
+    # Same as disabling Steam under Startup apps in Task Manager.
+    # Set even if Steam has no startup entry yet, since Steam adds one when it first runs.
+    $approved = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+    if (-not (Test-Path $approved)) { New-Item -Path $approved -Force | Out-Null }
+    Set-ItemProperty -Path $approved -Name "Steam" -Type Binary -Value ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0))
+    Write-Host "Steam will not start on login" -ForegroundColor Green
+}
+
 function Set-WindowSnapping
 {
     # Disable all window snapping settings except "When I snap a window, suggest what I can snap next to it"
@@ -490,6 +505,7 @@ Install-Office
 
 Write-Host "Installing Optional Components" -ForegroundColor Cyan
 Install-Optionals
+Disable-SteamStartup
 
 Write-Host "Extra Features" -ForegroundColor Cyan
 Enable-RDPService
